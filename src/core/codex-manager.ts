@@ -4,6 +4,7 @@
 import {
   existsSync,
   readFileSync,
+  readdirSync,
   writeFileSync,
   mkdirSync,
   lstatSync,
@@ -17,6 +18,7 @@ import {
   buildCodexConfigToml,
   buildCodexHooksJson,
   buildAgentsMd,
+  buildCodexSkillOpenAiYaml,
   rewriteCommandForCodex,
 } from '../templates/codex.js';
 import { repairSkillSymlinks } from './symlink-manager.js';
@@ -37,6 +39,8 @@ export interface CodexProjectionResult {
     repaired: number;
     skipped: number;
   };
+  openAiYamlWritten?: number;
+  openAiYamlExplicitOnly?: number;
 }
 
 function readJsonSafe(filePath: string): Record<string, unknown> | null {
@@ -128,6 +132,59 @@ function ensureAgentsMd(config: Record<string, unknown>, cwd: string): string {
   return kind === 'cadenz-generated' ? 'refreshed' : 'written';
 }
 
+function syncCodexOpenAiYamlFiles(
+  config: Record<string, unknown>,
+  cwd: string,
+): { written: number; explicitOnly: number } {
+  const cadenzDir = String(config.cadenzDir ?? '.cadenz');
+  const roots = [join(cwd, cadenzDir), join(cwd, '.agents', 'skills')];
+  const visitedTargets = new Set<string>();
+  let written = 0;
+  let explicitOnly = 0;
+
+  for (const root of roots) {
+    if (!existsSync(root)) continue;
+    let entries;
+    try {
+      entries = readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.name.startsWith('cadenz-') || entry.name === 'cadenz-skills') continue;
+      const skillDir = join(root, entry.name);
+      // Skip symlinks under .agents/skills when the underlying .cadenz/ dir was already processed
+      let isSymlink = false;
+      try {
+        isSymlink = lstatSync(skillDir).isSymbolicLink();
+      } catch {
+        continue;
+      }
+      if (isSymlink && root.endsWith(join('.agents', 'skills'))) {
+        if (visitedTargets.has(entry.name)) continue;
+      }
+
+      const skillMdPath = join(skillDir, 'SKILL.md');
+      if (!existsSync(skillMdPath)) continue;
+      visitedTargets.add(entry.name);
+
+      const skillMd = readFileSync(skillMdPath, 'utf-8');
+      const built = buildCodexSkillOpenAiYaml(entry.name, skillMd);
+      const agentsSubDir = join(skillDir, 'agents');
+      const yamlPath = join(agentsSubDir, 'openai.yaml');
+      const existing = existsSync(yamlPath) ? readFileSync(yamlPath, 'utf-8') : null;
+      if (existing !== built.yaml) {
+        mkdirSync(agentsSubDir, { recursive: true });
+        writeFileSync(yamlPath, built.yaml, 'utf-8');
+      }
+      written += 1;
+      if (built.disableModelInvocation) explicitOnly += 1;
+    }
+  }
+
+  return { written, explicitOnly };
+}
+
 export function projectCodexSurface(
   config: Record<string, unknown>,
   cwd: string = process.cwd(),
@@ -136,6 +193,7 @@ export function projectCodexSurface(
 
   const written: string[] = [];
   const symlinkResult = repairSkillSymlinks(config, cwd);
+  const openAiSync = syncCodexOpenAiYamlFiles(config, cwd);
 
   const mcpServers = collectCadenzMcpServers(config, cwd);
   const hooksJson = buildCodexHooksJson(readHooks(cwd));
@@ -162,6 +220,9 @@ export function projectCodexSurface(
   if (agentsAction === 'written' || agentsAction === 'refreshed' || agentsAction === 'symlinked') {
     written.push('AGENTS.md');
   }
+  if (openAiSync.written > 0) {
+    written.push(`agents/openai.yaml (${openAiSync.written})`);
+  }
 
   return {
     written,
@@ -172,5 +233,7 @@ export function projectCodexSurface(
       repaired: symlinkResult.repaired.length,
       skipped: symlinkResult.skipped.length,
     },
+    openAiYamlWritten: openAiSync.written,
+    openAiYamlExplicitOnly: openAiSync.explicitOnly,
   };
 }

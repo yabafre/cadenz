@@ -431,6 +431,38 @@ export function runUnhobbleAudit(opts: {
     }
   }
 
+  // Check user-invoked skills carrying redundant model-trigger lists in description
+  const cadenzRoot = join(opts.projectRoot, cadenzDir);
+  if (existsSync(cadenzRoot)) {
+    const verboseUserInvoked: string[] = [];
+    try {
+      for (const entry of readdirSync(cadenzRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !entry.name.startsWith('cadenz-') || entry.name === 'cadenz-skills') continue;
+        const skillMd = join(cadenzRoot, entry.name, 'SKILL.md');
+        if (!existsSync(skillMd)) continue;
+        const raw = readFileSync(skillMd, 'utf-8');
+        const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+        if (!/^disable-model-invocation:\s*true\s*$/m.test(fm)) continue;
+        const desc = fm.match(/^description:\s*(.+)$/m)?.[1] ?? '';
+        if (desc.length > 140 && /Use when (?:the )?user says/i.test(desc)) {
+          verboseUserInvoked.push(entry.name);
+        }
+      }
+    } catch {
+      // ignore unreadable skill dir
+    }
+    if (verboseUserInvoked.length > 0) {
+      findings.push({
+        id: 'harness-substrate:redundant-user-invoked-triggers',
+        severity: 'INFO',
+        category: 'harness-substrate',
+        file: `${cadenzDir}/`,
+        message: `${verboseUserInvoked.length} user-invoked skill(s) (disable-model-invocation: true) still include verbose model-trigger phrases (${verboseUserInvoked.slice(0, 4).join(', ')}).`,
+        suggestion: 'Keep user-invoked descriptions concise and human-facing (mirroring agents/openai.yaml short_description).',
+      });
+    }
+  }
+
   // Check orphan "* 2.*" duplicate files in cadenzDir or .claude
   for (const scanDir of [join(opts.projectRoot, cadenzDir), join(opts.projectRoot, '.claude')]) {
     if (!existsSync(scanDir)) continue;

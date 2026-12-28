@@ -244,6 +244,75 @@ function tomlStringArray(values: string[]): string {
   return `[${values.map((v) => tomlString(String(v))).join(', ')}]`;
 }
 
+function yamlQuoted(value: string): string {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ').trim()}"`;
+}
+
+function formatSkillDisplayName(skillName: string): string {
+  const UPPER_TOKENS = new Set(['prd', 'ux', 'qa', 'ui', 'prfaq', 'adr', 'api', 'e2e']);
+  return skillName
+    .split('-')
+    .filter(Boolean)
+    .map((part) => (UPPER_TOKENS.has(part.toLowerCase()) ? part.toUpperCase() : part[0]!.toUpperCase() + part.slice(1)))
+    .join(' ');
+}
+
+function deriveShortDescription(skillName: string, rawDesc: string): string {
+  let clean = rawDesc.trim().replace(/^['"]|['"]$/g, '');
+  // Strip verbose "Use when user says ..., or invokes cadenz-x." trigger lead-in for the Codex UI picker
+  clean = clean.replace(/^Use when (?:the )?user (?:says|wants|asks)[^.]*\.\s*/i, '');
+  if (!clean) clean = `Run ${skillName} workflow.`;
+  if (clean.length > 120) clean = `${clean.slice(0, 117).trimEnd()}...`;
+  return clean;
+}
+
+export interface ParsedSkillMetaForCodex {
+  name: string;
+  displayName: string;
+  shortDescription: string;
+  disableModelInvocation: boolean;
+}
+
+export function parseSkillFrontmatterForCodex(
+  fallbackName: string,
+  skillMdContent: string,
+): ParsedSkillMetaForCodex {
+  const fm = skillMdContent.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+  const nameMatch = fm.match(/^name:\s*['"]?([^\r\n'"]+)['"]?\s*$/m);
+  const descMatch = fm.match(/^description:\s*(.+)$/m);
+  const disableModelInvocation = /^disable-model-invocation:\s*true\s*$/m.test(fm);
+  const name = nameMatch?.[1]?.trim() || fallbackName;
+  const rawDesc = descMatch?.[1]?.trim() || '';
+  return {
+    name,
+    displayName: formatSkillDisplayName(name),
+    shortDescription: deriveShortDescription(name, rawDesc),
+    disableModelInvocation,
+  };
+}
+
+// Pure builder for OpenAI Codex `<skill>/agents/openai.yaml`.
+// Mirrors `disable-model-invocation: true` in SKILL.md to `policy.allow_implicit_invocation: false`
+// so retired compatibility aliases and explicit-only skills stay out of Codex's implicit routing budget.
+export function buildCodexSkillOpenAiYaml(
+  skillName: string,
+  skillMdContent: string,
+): { yaml: string; disableModelInvocation: boolean } {
+  const meta = parseSkillFrontmatterForCodex(skillName, skillMdContent);
+  const lines = [
+    'interface:',
+    `  display_name: ${yamlQuoted(meta.displayName)}`,
+    `  short_description: ${yamlQuoted(meta.shortDescription)}`,
+  ];
+  if (meta.disableModelInvocation) {
+    lines.push('policy:', '  allow_implicit_invocation: false');
+  }
+  return {
+    yaml: `${lines.join('\n')}\n`,
+    disableModelInvocation: meta.disableModelInvocation,
+  };
+}
+
 export function buildAgentsMd(config: TemplateConfig): string {
   const a = config.cadenzDir ?? '.cadenz';
   const o = config.outputDir ?? 'docs/cadenz';

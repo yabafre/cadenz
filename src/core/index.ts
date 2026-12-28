@@ -1393,6 +1393,7 @@ export function computeOrphans({
     if (PROTECTED_FILES.has(fp)) continue;
     if (PROTECTED_PREFIXES.some((prefix) => fp.startsWith(prefix))) continue;
     if (fp.startsWith(`${cadenzDir}/.update-orphans-`)) continue;
+    if (fp.endsWith('/agents/openai.yaml')) continue;
     if (fp.endsWith('.example')) continue;
     if (allowSet.has(fp)) continue;
     orphans.push(fp);

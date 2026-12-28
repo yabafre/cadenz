@@ -35,7 +35,7 @@ npx cadenz --yes --canonical-only
 ```
 
 On Windows or non-symlink filesystems, add `--copy`.
-Skills are linked automatically to `.claude/skills/`, `.opencode/skills/`, and `.agents/skills/` (Codex).
+Skills are linked automatically to `.claude/skills/`, `.opencode/skills/`, and `.agents/skills/` (Codex, with synced `agents/openai.yaml` `allow_implicit_invocation` parity).
 
 ---
 
@@ -97,6 +97,7 @@ npx cadenz --update --prune-retired     # migrate custom overrides & switch to 2
 | `npx cadenz audit-harness [--unhobble] [--ledger]` | Audit prompt/harness anti-patterns, `CLAUDE.md`/`AGENTS.md` Instruction Ledger & hard-rule layers |
 | `npx cadenz verify-diff` | Anti-gaming git diff audit (skipped tests, sleeps, assertions, `REVIEW.md`, `feature_list.json` & `<frozen-after-approval>` ratchet) |
 | `npx cadenz judge [status \| record \| gate \| convergence \| tooling]` | Independent Black-Box Judge engine (Top-10 Worst-First cap, anti-polish gate, `_judge.jsonl` convergence, `playwright-cli` probe) |
+| `npx cadenz rt ui-lint [paths \| DESIGN.md]` | Anti-slop UI/A11y linter + `DESIGN.md` WCAG contrast, token reference & TSX/CSS hex-drift enforcement |
 | `npx cadenz approvals` | Evaluate `.claude/approvals.yml` risk tiers (`0 / 1 / 2` humans, `observe \| enforce`) from base branch |
 | `npx cadenz dream` | 4-tier offline memory consolidation, `>= 2`-story `REVIEW.md` rule candidates & stale-path pruning |
 | `npx cadenz eval [--triggers \| --ab base.json cand.json]` | Deterministic harness evals, canonical trigger precision (≥ 90%) & A/B skill comparison |

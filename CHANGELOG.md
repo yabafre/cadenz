@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.6.4] - 2026-12-28
+
+### Added
+
+- **OpenAI Codex `agents/openai.yaml` Invocation Parity (`src/templates/codex.ts`, `src/core/codex-manager.ts`, `src/core/doctor.ts`).** Automatically generates `<skill>/agents/openai.yaml` (`interface.display_name`, concise `short_description`, and `policy.allow_implicit_invocation: false` whenever `SKILL.md` declares `disable-model-invocation: true`) so all 25 retired compatibility aliases and explicit-only skills stay out of Codex's implicit routing context budget just like in Claude Code. Protected from `--update` orphan cleanup and verified by `cadenz doctor` (`codex-openai-yaml-parity`).
+- **Official `DESIGN.md` Hybrid Contract & Deterministic Token-Drift Linting (`src/runtime/design-md.ts`, `src/runtime/ui-lint.ts`).** Added zero-dependency parser and validator compatible with the open `google-labs-code/design.md` specification (YAML frontmatter and interleaved `yaml` code blocks): validates `{colors.*}`/`{rounded.*}`/`{spacing.*}` references, computes exact WCAG 2.1 AA contrast ratios (`>= 4.5:1`), and extends `cadenz-rt ui-lint` to catch undeclared hardcoded hex colors (`design-token-drift`) in `.tsx`/`.jsx`/`.css`/`.vue`/`.svelte` files against root `DESIGN.md`. Scaffolded a spec-compliant starter template at `.cadenz/templates/design.md` and updated path-scoped `.claude/rules/cadenz-ui-craft.md` for lazy UI-only loading.
+- **2026 Engineering Craft Refinements & Unhobble Check.** Enriched existing canonical skills and native agents (0 new skills added): **Deep Modules & Deletion Test** in `cadenz-arch` and `cadenz-code-simplifier.md`; **Merge Danger (`One-way` vs `Two-way door`, `Blast Radius`, `Before / After` evidence)** in `cadenz-walkthrough` and `cadenz-build`; explicit **fresh-context anti-fork isolation** for Codex/Claude subagents in `cadenz-review` and `cadenz-orchestrate`; **Implementation vs Review context pressure, Tool Economy & Information Access** in `cadenz-retro`; and `harness-substrate:redundant-user-invoked-triggers` advisory check in `unhobble-audit.ts`.
+
 ## [7.6.3] - 2026-12-28
 
 ### Added
