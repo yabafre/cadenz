@@ -248,6 +248,7 @@ const SUBCOMMANDS = new Set<string>([
   'sandbox-setup',
   'migrate',
   'shard',
+  'judge',
 ]);
 
 // Subcommands that take a second positional action (e.g. `sync-logs prune`).
@@ -303,6 +304,9 @@ const VALID_ARG_KEYS = new Set<string>([
   'migrateJsonl',
   'outDir',
   'shardDir',
+  'input',
+  'maxTop',
+  'fixes',
   'base',
   'files',
   'permissionMode',
@@ -346,6 +350,7 @@ V7 HARNESS SUBCOMMANDS
   sandbox-setup           Configure OS Sandbox + hard permissions.deny rules for Auto Mode safety (--uninstall)
   migrate                 Word-boundary-safe APED → Cadenz renamer + state.yaml cleaner + JSONL migrator (--apply, --clean-state, --migrate-jsonl)
   shard <file.md>         Lossless Markdown sharder with byte-exact round-trip verification (--out-dir, --apply, verify)
+  judge [action]          Independent Black-Box Judge Top-N Worst-First engine (status, record, gate, convergence, tooling)
   add-design-skills       Compose external skills.sh design packs (unslop, ui-taste,
                           frontend-design, web-design-guidelines, impeccable)
   compact-hooks           Install PreCompact + PostCompact recovery hooks (--uninstall)
@@ -1127,6 +1132,7 @@ async function scaffoldWithProgress(
     join(config.outputDir, 'state-corrections.yaml'),
     join(config.outputDir, 'REVIEW.md'),
     join(config.cadenzDir, 'custom', 'rules.toml'),
+    '.worktreeinclude',
   ]);
 
   let created = 0;

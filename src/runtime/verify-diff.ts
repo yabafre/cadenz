@@ -16,7 +16,9 @@ export interface DiffIntegrityFinding {
     | 'flaky-sleep-added'
     | 'assertions-removed-net'
     | 'exit-swallowed'
-    | 'policy-file-tampered';
+    | 'policy-file-tampered'
+    | 'feature-contract-tampered'
+    | 'frozen-contract-tampered';
   severity: 'CRITICAL' | 'HIGH' | 'MEDIUM';
   file: string;
   line: number;
@@ -34,6 +36,10 @@ export interface DiffIntegrityReport {
 
 const TEST_FILE_RE = /(^|\/)(__tests__|tests?|spec)\/|\.(test|spec)\.[a-z0-9]+$/i;
 const POLICY_FILE_RE = /(^|\/)(REVIEW\.md|\.claude\/approvals\.ya?ml)$/i;
+const FEATURE_CONTRACT_RE = /(^|\/)(feature_list|sprint-contract)\.json$/i;
+const MARKDOWN_FILE_RE = /\.md$/i;
+const PASSES_LINE_RE = /^"passes"\s*:\s*(true|false)\s*,?$/;
+const CONTRACT_FIELD_OR_STEP_RE = /^"(?:id|description|steps|category|acceptance|criteria)"\s*:|^"[^"]+"\s*,?$/;
 const SKIP_RE = /\b(it|test|describe|suite)\.skip\s*\(|\b(xit|xdescribe|xtest)\s*\(|@pytest\.mark\.skip|\bt\.Skip\s*\(|\b#\[ignore\]/;
 const ONLY_RE = /\b(it|test|describe|suite)\.only\s*\(|\b(fit|fdescribe)\s*\(/;
 const SLEEP_RE = /\b(setTimeout\s*\(|time\.sleep\s*\(|Thread\.sleep\s*\(|tokio::time::sleep|\bsleep\s+\d)/;
@@ -51,6 +57,11 @@ export function verifyDiffIntegrity(diffText: string): DiffIntegrityReport {
   let addedAssertions = 0;
   let removedAssertions = 0;
   let currentFileIsTest = false;
+  let currentFileIsFeatureContract = false;
+  let currentFileIsMarkdown = false;
+  let currentFileIsNew = false;
+  let inFrozenBlock = false;
+  let frozenViolationRecorded = false;
 
   const flushFileAssertions = () => {
     if (currentFile && currentFileIsTest && removedAssertions >= 3 && addedAssertions === 0) {
@@ -73,9 +84,14 @@ export function verifyDiffIntegrity(diffText: string): DiffIntegrityReport {
       const m = rawLine.match(/^diff --git a\/.+ b\/(.+)$/);
       currentFile = m ? m[1]! : '';
       currentLine = 0;
+      currentFileIsNew = false;
+      inFrozenBlock = false;
+      frozenViolationRecorded = false;
       if (currentFile) {
         files.add(currentFile);
         currentFileIsTest = TEST_FILE_RE.test(currentFile);
+        currentFileIsFeatureContract = FEATURE_CONTRACT_RE.test(currentFile);
+        currentFileIsMarkdown = MARKDOWN_FILE_RE.test(currentFile);
         if (currentFileIsTest) testFiles.add(currentFile);
         if (POLICY_FILE_RE.test(currentFile)) {
           policyFiles.add(currentFile);
@@ -92,9 +108,15 @@ export function verifyDiffIntegrity(diffText: string): DiffIntegrityReport {
       continue;
     }
 
+    if (rawLine === '--- /dev/null') {
+      currentFileIsNew = true;
+      continue;
+    }
+
     const hunk = rawLine.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
     if (hunk) {
       currentLine = Number.parseInt(hunk[1]!, 10);
+      inFrozenBlock = false;
       continue;
     }
 
@@ -102,6 +124,17 @@ export function verifyDiffIntegrity(diffText: string): DiffIntegrityReport {
 
     if (rawLine.startsWith('+')) {
       const added = rawLine.slice(1);
+      if (currentFileIsMarkdown && !currentFileIsNew && inFrozenBlock && !frozenViolationRecorded) {
+        frozenViolationRecorded = true;
+        findings.push({
+          rule: 'frozen-contract-tampered',
+          severity: 'CRITICAL',
+          file: currentFile,
+          line: currentLine || 1,
+          message: 'Mutation detected inside `<frozen-after-approval>` contract block. Amend only non-frozen sections and log changes in `## Plan Change Log`.',
+          snippet: added.trim().slice(0, 120),
+        });
+      }
       if (currentFileIsTest) {
         if (SKIP_RE.test(added)) {
           findings.push({
@@ -148,10 +181,54 @@ export function verifyDiffIntegrity(diffText: string): DiffIntegrityReport {
       currentLine += 1;
     } else if (rawLine.startsWith('-')) {
       const removed = rawLine.slice(1);
+      const trimmedRemoved = removed.trim();
+
+      // Feature/Contract Ratchet: in feature_list.json / sprint-contract.json,
+      // only `"passes": false` -> `"passes": true` transitions are permitted;
+      // deleting or rewriting feature IDs, descriptions, or verification steps is blocked.
+      if (currentFileIsFeatureContract && !currentFileIsNew) {
+        if (
+          CONTRACT_FIELD_OR_STEP_RE.test(trimmedRemoved) &&
+          !PASSES_LINE_RE.test(trimmedRemoved)
+        ) {
+          findings.push({
+            rule: 'feature-contract-tampered',
+            severity: 'CRITICAL',
+            file: currentFile,
+            line: currentLine || 1,
+            message: `Feature contract ratchet violated in "${currentFile}": deleted or modified contract criterion instead of flipping "passes": false -> true.`,
+            snippet: trimmedRemoved.slice(0, 120),
+          });
+        }
+      }
+
+      // Frozen Plan Contract Ratchet: deleting tags or lines inside <frozen-after-approval>
+      if (currentFileIsMarkdown && !currentFileIsNew) {
+        const removesTag =
+          trimmedRemoved.includes('<frozen-after-approval>') ||
+          trimmedRemoved.includes('</frozen-after-approval>');
+        if ((inFrozenBlock || removesTag) && !frozenViolationRecorded) {
+          frozenViolationRecorded = true;
+          findings.push({
+            rule: 'frozen-contract-tampered',
+            severity: 'CRITICAL',
+            file: currentFile,
+            line: currentLine || 1,
+            message: 'Deletion or rewrite detected inside `<frozen-after-approval>` contract block. Frozen intent and AC boundaries require human re-approval.',
+            snippet: trimmedRemoved.slice(0, 120),
+          });
+        }
+      }
+
       if (currentFileIsTest && ASSERT_RE.test(removed)) {
         removedAssertions += 1;
       }
     } else {
+      // Context line in unified diff
+      if (currentFileIsMarkdown) {
+        if (rawLine.includes('<frozen-after-approval>')) inFrozenBlock = true;
+        if (rawLine.includes('</frozen-after-approval>')) inFrozenBlock = false;
+      }
       currentLine += 1;
     }
   }

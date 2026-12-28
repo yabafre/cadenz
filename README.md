@@ -15,7 +15,7 @@
 **Harness-First AI-Native SDLC for Claude Code & Codex.**
 `cadenz` turns your coding agent into a deterministic, evidence-driven engineering pipeline: **Plan → Design → Build → Verify → Ship**.
 
-It ships **45 skills** (**20 canonical skills** auto-routed by the model + **25 compatibility aliases** with `disable-model-invocation: true` tracked in `retired.toml`), a **100% strict TypeScript/Zod runtime (`cadenz-rt.mjs`)**, conflict-free **JSONL event state (`events/*.jsonl`)**, **7 native subagents**, path-scoped `.claude/rules/`, risk-based PR approvals (`.claude/approvals.yml`), and opt-in security/verification hooks.
+It ships **45 skills** (**20 canonical skills** auto-routed by the model + **25 compatibility aliases** with `disable-model-invocation: true` tracked in `retired.toml`), a **100% strict TypeScript/Zod runtime (`cadenz-rt.mjs`)**, conflict-free **JSONL event state (`events/*.jsonl`)**, **8 native subagents** (including the independent black-box `cadenz-judge`), path-scoped `.claude/rules/`, `.worktreeinclude` + `portless` zero-queue parallel worktrees, risk-based PR approvals (`.claude/approvals.yml`), and opt-in security/verification hooks.
 
 ---
 
@@ -95,11 +95,12 @@ npx cadenz --update --prune-retired     # migrate custom overrides & switch to 2
 |---|---|
 | `npx cadenz doctor` | Verify scaffold health, hooks, symlinks, retired-skill lifecycle & optional binaries |
 | `npx cadenz audit-harness [--unhobble] [--ledger]` | Audit prompt/harness anti-patterns, `CLAUDE.md`/`AGENTS.md` Instruction Ledger & hard-rule layers |
-| `npx cadenz verify-diff` | Anti-gaming git diff audit (skipped tests, sleeps, weakened assertions, `REVIEW.md` tampering) |
+| `npx cadenz verify-diff` | Anti-gaming git diff audit (skipped tests, sleeps, assertions, `REVIEW.md`, `feature_list.json` & `<frozen-after-approval>` ratchet) |
+| `npx cadenz judge [status \| record \| gate \| convergence \| tooling]` | Independent Black-Box Judge engine (Top-10 Worst-First cap, anti-polish gate, `_judge.jsonl` convergence, `playwright-cli` probe) |
 | `npx cadenz approvals` | Evaluate `.claude/approvals.yml` risk tiers (`0 / 1 / 2` humans, `observe \| enforce`) from base branch |
 | `npx cadenz dream` | 4-tier offline memory consolidation, `>= 2`-story `REVIEW.md` rule candidates & stale-path pruning |
 | `npx cadenz eval [--triggers \| --ab base.json cand.json]` | Deterministic harness evals, canonical trigger precision (≥ 90%) & A/B skill comparison |
-| `npx cadenz run <story>` | Fresh-context autonomous execution loop (`claude -p` or `codex exec`) with telemetry & circuit breaker |
+| `npx cadenz run <story>` | Fresh-context autonomous loop (`claude -p` or `codex exec`) with telemetry, circuit breaker & `snapshots/build-N.md` |
 
 ### Security & Verification Hooks (Opt-in, all support `--uninstall`)
 | Command | What it installs |
@@ -123,19 +124,23 @@ npx cadenz --update --prune-retired     # migrate custom overrides & switch to 2
 ├── retired.toml                # 20 canonical / 25 compat skill lifecycle manifest
 ├── custom/                     # Your 5-layer overrides (rules.toml, <skill>.toml, *.user.toml)
 ├── hooks/                      # Guardrail + opt-in verification/security hooks
-├── scripts/cadenz-rt.mjs       # Self-contained zero-dependency TypeScript/Zod runtime (22 commands)
+├── scripts/cadenz-rt.mjs       # Self-contained zero-dependency TypeScript/Zod runtime (24 commands)
 └── cadenz-*/SKILL.md           # Skill directories (symlinked into .claude/skills & .agents/skills)
 
 .claude/
-├── agents/cadenz-*.md          # 7 native subagents (locator, simplifier, hunters, verifier-voter, ui-auditor)
+├── agents/cadenz-*.md          # 8 native subagents (locator, simplifier, hunters, verifier-voter, ui-auditor, judge)
 ├── rules/*.md                  # Path-scoped engineering rules
 └── approvals.yml               # Risk-based PR approval policy (base-branch immutable)
+
+.worktreeinclude                # Native Claude Code worktree env/override propagation (no WorktreeCreate hook)
 
 docs/cadenz/
 ├── events/_pipeline.jsonl      # Append-only pipeline phase & metadata events
 ├── events/<story>.jsonl        # Per-story conflict-free event logs
 ├── events/_tickets.jsonl       # Fractal ticket tree (Program → Initiative → Epic → Story/Spike/Bug)
+├── events/_judge.jsonl         # Black-box Judge Top-10 Worst-First convergence history
 ├── events/metrics.jsonl        # Autonomous run & harness issue telemetry
+├── snapshots/build-N.md        # Async 2-minute human steering snapshots from `cadenz run`
 └── stories/ · epics/ · adr/    # Specs, frozen plan contracts & retrospectives
 ```
 
@@ -146,7 +151,7 @@ docs/cadenz/
 - [Team Quickstart](./docs/cadenz-quickstart.md) — 5-minute onboarding guide
 - [Workflow](./docs/cadenz-workflow.md) — sequential, parallel worktree & autonomous loop flows
 - [Phases & Artifacts](./docs/cadenz-phases.md) — outputs and gates per stage
-- [Personas & Native Agents](./docs/cadenz-personas.md) — the 7 built-in subagents
+- [Personas & Native Agents](./docs/cadenz-personas.md) — the 8 built-in subagents
 - [Skills Classification](./docs/skills-classification.md) — canonical vs compat & hard-dep vs soft-dep
 - [Migrating](./MIGRATING.md) — upgrading from `aped` / v6 / earlier v7.x to `v7.6.x`
 - [Troubleshooting](./docs/TROUBLESHOOTING.md) · [Security Policy](./SECURITY.md) · [Changelog](./CHANGELOG.md)

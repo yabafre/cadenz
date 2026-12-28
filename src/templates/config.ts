@@ -808,5 +808,18 @@ npx cadenz audit-harness
 # ]
 `,
     },
+    {
+      path: '.worktreeinclude',
+      content: `# Claude Code native worktree file copy rules (\`claude --worktree <name>\`).
+# Copies untracked local env files & personal Cadenz overrides into fresh worktrees.
+# Note: keep this native mechanism without adding a custom WorktreeCreate hook,
+# because Claude Code skips \`.worktreeinclude\` when a custom WorktreeCreate hook is registered.
+.env
+.env.local
+.env.*.local
+${a}/config.local.yaml
+${a}/custom/*.user.toml
+`,
+    },
   ];
 }

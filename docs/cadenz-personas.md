@@ -5,7 +5,7 @@ tags: [cadenz, personas, agents, teams]
 
 # cadenz / Cadenz — Personas & Native Agents
 
-`cadenz` runs work through **named personas** and **6 native Claude Code subagents** (`.claude/agents/cadenz-*.md`) so each agent stays in character, runs on the right model tier, and enforces strict scope boundaries across **45 skills**.
+`cadenz` runs work through **named personas** and **8 native Claude Code subagents** (`.claude/agents/cadenz-*.md`) so each agent stays in character, runs on the right model tier, and enforces strict scope boundaries across **45 skills**.
 
 > 🔗 See: [Workflow](./cadenz-workflow.md) · [Phases](./cadenz-phases.md) · [Quickstart](./cadenz-quickstart.md)
 
@@ -38,7 +38,7 @@ tags: [cadenz, personas, agents, teams]
 
 ## Native `.claude/agents/cadenz-*.md` subagents (v7.0+)
 
-Alongside the named skill personas above, `cadenz` v7.0+ scaffolds **6 native Claude Code agent definitions** under `.claude/agents/` with pinned model tiers and minimal tool allowlists:
+Alongside the named skill personas above, `cadenz` v7.6+ scaffolds **8 native Claude Code agent definitions** under `.claude/agents/` with pinned model tiers and minimal tool allowlists:
 
 | Agent file | Model | Role & boundary |
 |---|---|---|
@@ -48,6 +48,8 @@ Alongside the named skill personas above, `cadenz` v7.0+ scaffolds **6 native Cl
 | `cadenz-blind-hunter.md` | `sonnet` | Zero-context adversarial reviewer that inspects diffs without author bias. |
 | `cadenz-edge-case-hunter.md` | `sonnet` | Boundary-condition, null/empty, concurrency, and failure-path auditor. |
 | `cadenz-ui-auditor.md` | `sonnet` | Anti-slop visual & A11y reviewer paired with `cadenz-rt.mjs ui-lint` and `REVIEW.md`. |
+| `cadenz-verifier-voter.md` | `sonnet` | Post-hunt skeptical verifier eliminating false positives (`Important`/`Nit`/`Pre-existing`). |
+| `cadenz-judge.md` | `sonnet` | Independent black-box evaluator exercising the live app (prefers `playwright-cli`), capped at Top-10 Worst-First with an anti-polish gate (`_judge.jsonl`). |
 
 ---
 

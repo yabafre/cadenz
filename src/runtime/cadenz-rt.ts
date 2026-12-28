@@ -32,7 +32,7 @@ import { migrateApedProject } from './migrate-aped.js';
 import { shardMarkdownLossless, verifyShardsAgainstSource, writeShardedDocument } from './shard-pro.js';
 import { renderSkill } from './render-skill.js';
 import { analyzeProgress } from './progress.js';
-import { lintSpecMarkdown } from './spec-lint.js';
+import { lintSpecMarkdown, validateFeatureListJson } from './spec-lint.js';
 import { lintUiPaths } from './ui-lint.js';
 import { mergeReviewFindings } from './merge-findings.js';
 import { collectGitEvidence } from './git-evidence.js';
@@ -44,6 +44,15 @@ import { runUnhobbleAudit } from './unhobble-audit.js';
 import { verifyDiffIntegrity } from './verify-diff.js';
 import { evaluateApprovals, loadApprovalsPolicy } from './approvals.js';
 import { runDreamConsolidation } from './dream.js';
+import {
+  checkAntiPolishGate,
+  computeJudgeConvergence,
+  detectPlaywrightTooling,
+  readJudgeHistory,
+  recordJudgeRun,
+  type JudgeReportInput,
+} from './judge.js';
+import { resolveWorktreeEnv } from './worktree-env.js';
 import {
   DEFAULT_REVIEW_LENSES,
   loadBaseBranchReviewRules,
@@ -83,6 +92,8 @@ export const RUNTIME_COMMANDS = [
   'ticket-tree',
   'migrate-aped',
   'shard-pro',
+  'judge',
+  'worktree-port',
 ] as const;
 
 export function runRuntimeCli(argv: string[]): number {
@@ -239,12 +250,19 @@ export function runRuntimeCli(argv: string[]): number {
 
       case 'spec-lint': {
         let strict = false;
+        let featureList = false;
         let target = '';
         for (const a of args) {
           if (a === '--strict') strict = true;
+          else if (a === '--feature-list') featureList = true;
           else if (!a.startsWith('-')) target = a;
         }
-        if (!target) throw new Error('spec-lint requires <markdown-file>');
+        if (!target) throw new Error('spec-lint requires <markdown-file> (or --feature-list <feature_list.json>)');
+        if (featureList || target.endsWith('.json')) {
+          const report = validateFeatureListJson(readFileSync(target, 'utf-8'));
+          process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+          return report.ok ? 0 : 1;
+        }
         const report = lintSpecMarkdown(target, readFileSync(target, 'utf-8'));
         process.stdout.write(JSON.stringify(report, null, 2) + '\n');
         return (strict ? report.issueCount > 0 : !report.ok) ? 1 : 0;
@@ -693,6 +711,100 @@ export function runRuntimeCli(argv: string[]): number {
           ) + '\n',
         );
         return plan.ok ? 0 : 1;
+      }
+
+      case 'judge': {
+        const KNOWN_JUDGE_ACTIONS = new Set(['status', 'record', 'gate', 'convergence', 'tooling']);
+        let action = 'status';
+        let projectRoot = process.cwd();
+        let outputDir = 'docs/cadenz';
+        let story: string | undefined;
+        let inputPath = '';
+        let maxTop = 10;
+        let fixes: string[] = [];
+
+        for (let i = 0; i < args.length; i++) {
+          const a = args[i]!;
+          if (a === '--root' && args[i + 1]) projectRoot = args[++i]!;
+          else if (a === '--output-dir' && args[i + 1]) outputDir = args[++i]!;
+          else if (a === '--story' && args[i + 1]) story = args[++i]!;
+          else if (a === '--input' && args[i + 1]) inputPath = args[++i]!;
+          else if (a === '--max-top' && args[i + 1]) maxTop = Number.parseInt(args[++i]!, 10) || 10;
+          else if (a === '--fixes' && args[i + 1]) {
+            fixes = args[++i]!.split(',').map((s) => s.trim()).filter(Boolean);
+          } else if (!a.startsWith('-') && action === 'status' && KNOWN_JUDGE_ACTIONS.has(a)) {
+            action = a;
+          } else if (!a.startsWith('-') && !inputPath && action === 'record') {
+            inputPath = a;
+          }
+        }
+
+        const eventsDir = join(projectRoot, outputDir, 'events');
+        if (action === 'record') {
+          const rawText = inputPath ? readFileSync(inputPath, 'utf-8') : readFileSync(0, 'utf-8');
+          const payload = JSON.parse(rawText) as JudgeReportInput;
+          const record = recordJudgeRun(eventsDir, payload, maxTop);
+          process.stdout.write(JSON.stringify({ ok: record.verdict === 'PASS', record }, null, 2) + '\n');
+          return record.verdict === 'BLOCKED' ? 1 : 0;
+        }
+        if (action === 'gate') {
+          const history = readJudgeHistory(eventsDir, story);
+          const latest = history.length > 0 ? history[history.length - 1]! : null;
+          const gate = checkAntiPolishGate(latest?.findings ?? [], fixes);
+          process.stdout.write(JSON.stringify({ ok: gate.allowed, ...gate }, null, 2) + '\n');
+          return gate.allowed ? 0 : 1;
+        }
+        if (action === 'convergence') {
+          const conv = computeJudgeConvergence(eventsDir, story);
+          process.stdout.write(JSON.stringify(conv, null, 2) + '\n');
+          return conv.stalled ? 1 : 0;
+        }
+        if (action === 'tooling') {
+          const tooling = detectPlaywrightTooling(projectRoot);
+          process.stdout.write(JSON.stringify({ ok: true, ...tooling }, null, 2) + '\n');
+          return 0;
+        }
+        const history = readJudgeHistory(eventsDir, story);
+        const convergence = computeJudgeConvergence(eventsDir, story);
+        const tooling = detectPlaywrightTooling(projectRoot);
+        process.stdout.write(
+          JSON.stringify(
+            {
+              ok: true,
+              builds: history.length,
+              latest: history.length > 0 ? history[history.length - 1] : null,
+              convergence,
+              tooling,
+            },
+            null,
+            2,
+          ) + '\n',
+        );
+        return 0;
+      }
+
+      case 'worktree-port': {
+        let name = '';
+        let app = 'app';
+        let basePort = 3100;
+        let range = 1000;
+        let cwd = process.cwd();
+        for (let i = 0; i < args.length; i++) {
+          const a = args[i]!;
+          if (a === '--name' && args[i + 1]) name = args[++i]!;
+          else if (a === '--app' && args[i + 1]) app = args[++i]!;
+          else if (a === '--base' && args[i + 1]) basePort = Number.parseInt(args[++i]!, 10) || 3100;
+          else if (a === '--range' && args[i + 1]) range = Number.parseInt(args[++i]!, 10) || 1000;
+          else if (a === '--cwd' && args[i + 1]) cwd = args[++i]!;
+          else if (!a.startsWith('-') && !name) name = a;
+        }
+        if (!name) {
+          const gitBranch = spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd, encoding: 'utf-8' });
+          name = (gitBranch.stdout ?? '').trim() || 'main';
+        }
+        const resolved = resolveWorktreeEnv({ name, app, basePort, range });
+        process.stdout.write(JSON.stringify({ ok: true, ...resolved }, null, 2) + '\n');
+        return 0;
       }
 
       default:

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.6.3] - 2026-12-28
+
+### Added
+
+- **8th Native Subagent `cadenz-judge.md` & Black-Box Judge Engine (`cadenz judge`, `cadenz-rt judge`).** Added `src/runtime/judge.ts` enforcing a strict **Top-N (`max 10`) Worst-First** defect cap (`P0` → `P1` → `P2` → `Nit`), an **Anti-Polish Gate** (`judge gate`) that blocks cosmetic `Nit` tweaks while any `P0`/`P1` defect remains open, append-only convergence tracking across Build 1..N in `docs/cadenz/events/_judge.jsonl` (`judge convergence`), and low-token `playwright-cli` tooling detection (`judge tooling`, ~75% fewer tokens than Playwright MCP). Scoped to single final pass on standard builds and opt-in multi-build loop for autonomous/UI runs.
+- **Bounded Specs (`[LOCKED]` / `[OPEN]`) & Default-FAIL Sprint Contract Ratchet (`spec-lint.ts`, `verify-diff.ts`).** `spec-lint` now recognizes `[LOCKED]` invariants (flagging subjective/unverifiable wording via `locked-unverifiable-oracle`) and `[OPEN]` delegated design space (suppressing false placeholder lints), and validates Anthropic-style Default-FAIL `feature_list.json` contracts via `spec-lint --feature-list`. `verify-diff` now enforces a **Feature/Contract Ratchet** (`feature-contract-tampered` when criteria/steps in `feature_list.json` are deleted or rewritten instead of flipping `"passes": false` → `true`, and `frozen-contract-tampered` when lines inside `<frozen-after-approval>` blocks are modified).
+- **Async Human-Scannable Build Snapshots (`docs/cadenz/snapshots/build-N.md`).** `runFreshContextLoop` (`loop-runner.ts`) now writes a compact 2-minute steering snapshot after every iteration summarizing pass/fail status, `feature_list.json` progress, Judge Top-10 Worst-First delta, open harness issues, and next action.
+- **Zero-Queue Parallel Worktrees (`.worktreeinclude`, `portless` detection, `cadenz-rt worktree-port`).** Scaffolds `.worktreeinclude` at project root (preserved on `--update`, intentionally avoiding a custom `WorktreeCreate` hook so Claude Code's native worktree copy stays active), adds `bin-portless` detection to `cadenz doctor`, and adds deterministic port/URL allocation in `src/runtime/worktree-env.ts` (`cadenz-rt worktree-port`).
+- **Updated canonical skills & reserved event file hardening.** Updated `cadenz-facilitate`, `cadenz-build`, and `cadenz-orchestrate` with Bounded Specs, Milestone 0 Vertical Slice, Sprint Contract ratchet, `cadenz-judge`, `.worktreeinclude`/`portless`, and build snapshots; hardened `readStoryEvents` (`state.ts`) to skip all underscore-prefixed system journals (`_pipeline.jsonl`, `_tickets.jsonl`, `_judge.jsonl`).
+
 ## [7.6.2] - 2026-12-19
 
 ### Added
