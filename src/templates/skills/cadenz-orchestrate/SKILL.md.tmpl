@@ -30,7 +30,7 @@ Coordinates parallel or sequential execution of an epic's stories using native g
 
 ## Step 2 — Choose Execution Backend & Zero-Queue Isolation
 - **Milestone 0 Vertical Slice first**: for greenfield or cross-cutting epics, land a minimal end-to-end runnable slice first (real entrypoint, build, and smoke check) before fanning out parallel feature waves.
-- **`worktree` (default)**: dispatch up to `parallel_limit` isolated workers in separate git worktrees (`isolation: "worktree"` or `git worktree add` + headless `claude -p` / `codex exec`), each running `cadenz-build-auto <story-key>`.
+- **`worktree` (default)**: dispatch up to `parallel_limit` isolated workers in separate git worktrees (`isolation: "worktree"` or `git worktree add` + headless `claude -p` / `codex exec`), each running `cadenz-build-auto <story-key>` in a **fresh context window** (do not inherit parent conversation context in harnesses that fork by default; communicate via sparse context pointers to spec, story, and commit SHAs).
   - Local untracked env files and personal overrides propagate natively via `.worktreeinclude` (keep native worktree copy rules active without adding a custom `WorktreeCreate` hook).
   - Avoid dev-server port collisions across parallel worktrees by preferring `portless` (`https://<branch>.<app>.localhost`) when installed, or allocating a deterministic port via `node {{CADENZ_DIR}}/scripts/cadenz-rt.mjs worktree-port --name <branch>`.
 - **`team` (opt-in for cross-layer FE+BE co-editing)**: launch an Agent Team with a Team Lead coordinating shared contract changes across backend, frontend, and verification teammates.

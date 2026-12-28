@@ -270,13 +270,18 @@ export function runRuntimeCli(argv: string[]): number {
 
       case 'ui-lint': {
         let strict = false;
+        let designMdPath: string | undefined;
+        let cwd = process.cwd();
         const targets: string[] = [];
-        for (const a of args) {
+        for (let i = 0; i < args.length; i++) {
+          const a = args[i]!;
           if (a === '--strict') strict = true;
+          else if (a === '--design-md' && args[i + 1]) designMdPath = args[++i]!;
+          else if (a === '--cwd' && args[i + 1]) cwd = args[++i]!;
           else if (!a.startsWith('-')) targets.push(a);
         }
         if (targets.length === 0) targets.push('src');
-        const report = lintUiPaths(targets);
+        const report = lintUiPaths(targets, cwd, designMdPath ? { designMdPath } : {});
         process.stdout.write(JSON.stringify(report, null, 2) + '\n');
         return (strict ? report.issueCount > 0 : !report.ok) ? 1 : 0;
       }

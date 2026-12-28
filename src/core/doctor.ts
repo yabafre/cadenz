@@ -118,6 +118,9 @@ export function inspectInstallation(
 
   checks.push(checkRetiredSkills(cwd, config));
 
+  const codexParity = checkCodexOpenAiYamlParity(cwd, config);
+  if (codexParity) checks.push(codexParity);
+
   checks.push(checkStateLock(cwd, config));
   checks.push(checkSprintLocks(cwd, config));
   checks.push(checkScopeChangeFlag(cwd, config));
@@ -460,6 +463,55 @@ function checkRetiredSkills(cwd: string, config: DoctorConfig): DoctorCheck {
     required: false,
     status: 'pass',
     message: `${mode.canonicalInstalled.length} canonical + ${mode.retiredInstalled.length} compat alias(es) (all aliases disable-model-invocation: true)`,
+    fix: null,
+  };
+}
+
+function checkCodexOpenAiYamlParity(cwd: string, config: DoctorConfig): DoctorCheck | null {
+  if (!existsSync(join(cwd, '.codex')) && !existsSync(join(cwd, '.agents'))) {
+    return null;
+  }
+  const skillsDir = join(cwd, config.cadenzDir);
+  if (!existsSync(skillsDir)) return null;
+
+  let explicitSkills = 0;
+  const missingOrDrifted: string[] = [];
+  for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith('cadenz-') || entry.name === 'cadenz-skills') continue;
+    const skillMdPath = join(skillsDir, entry.name, 'SKILL.md');
+    if (!existsSync(skillMdPath)) continue;
+    const content = readFileSync(skillMdPath, 'utf-8');
+    const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+    if (!/^disable-model-invocation:\s*true\s*$/m.test(fm)) continue;
+    explicitSkills += 1;
+    const openAiPath = join(skillsDir, entry.name, 'agents', 'openai.yaml');
+    if (!existsSync(openAiPath)) {
+      missingOrDrifted.push(entry.name);
+      continue;
+    }
+    const yaml = readFileSync(openAiPath, 'utf-8');
+    if (!/allow_implicit_invocation:\s*false\b/.test(yaml)) {
+      missingOrDrifted.push(entry.name);
+    }
+  }
+
+  if (missingOrDrifted.length > 0) {
+    return {
+      id: 'codex-openai-yaml-parity',
+      label: 'Codex agents/openai.yaml invocation parity',
+      required: false,
+      status: 'warn',
+      message: `${missingOrDrifted.length}/${explicitSkills} explicit-only skill(s) lack \`allow_implicit_invocation: false\` in agents/openai.yaml (${missingOrDrifted.slice(0, 3).join(', ')})`,
+      fix: 'Run `cadenz codex` to synchronize `agents/openai.yaml` with `disable-model-invocation: true`.',
+    };
+  }
+
+  return {
+    id: 'codex-openai-yaml-parity',
+    label: 'Codex agents/openai.yaml invocation parity',
+    required: false,
+    status: 'pass',
+    message: `${explicitSkills} explicit-only skill(s) synced with \`allow_implicit_invocation: false\``,
     fix: null,
   };
 }

@@ -3,10 +3,16 @@
 // Checks React/JSX/HTML/CSS/Vue/Svelte files for predictable AI-UI slop patterns
 // and baseline accessibility regressions. Pure Node/TS — zero external deps.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, relative, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, extname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { LintIssue } from './schemas.js';
+import {
+  normalizeHexColor,
+  parseDesignMd,
+  validateDesignMd,
+  type DesignMdValidationReport,
+} from './design-md.js';
 
 const UI_EXTENSIONS = new Set(['.tsx', '.jsx', '.html', '.htm', '.css', '.vue', '.svelte']);
 const IGNORE_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', 'coverage', '.cadenz']);
@@ -26,15 +32,28 @@ const OFF_GRID_SPACING_RE =
 const HYPE_COPY_RE =
   /\b(supercharge|revolutionize|game-changing|unlock the power|welcome back,\s*[A-Z][a-z]+!)/i;
 
+// Hardcoded hex colors in CSS rules, Tailwind arbitrary classes (`bg-[#123456]`), or style literals
+const HEX_COLOR_USAGE_RE =
+  /(?:\[|:\s*|['"`])(#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3}))(?=\]|['"`\s;,)])/g;
+
+export interface UiLintContentOptions {
+  designPaletteHexes?: ReadonlySet<string>;
+}
+
 export interface UiLintReport {
   ok: boolean;
   filesScanned: number;
   issueCount: number;
   bySeverity: Record<string, number>;
   issues: LintIssue[];
+  designMd?: DesignMdValidationReport;
 }
 
-export function lintUiContent(filePath: string, content: string): LintIssue[] {
+export function lintUiContent(
+  filePath: string,
+  content: string,
+  opts: UiLintContentOptions = {},
+): LintIssue[] {
   const issues: LintIssue[] = [];
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const isCss = extname(filePath) === '.css';
@@ -190,6 +209,30 @@ export function lintUiContent(filePath: string, content: string): LintIssue[] {
         });
       }
     }
+
+    // 12. DESIGN.md palette drift (hardcoded hex colors absent from DESIGN.md `colors:`)
+    if (opts.designPaletteHexes && opts.designPaletteHexes.size > 0) {
+      HEX_COLOR_USAGE_RE.lastIndex = 0;
+      let hm: RegExpExecArray | null;
+      while ((hm = HEX_COLOR_USAGE_RE.exec(line)) !== null) {
+        const rawHex = hm[1]!;
+        // Ignore href="#abc" anchor fragments
+        const prefix = line.slice(Math.max(0, hm.index - 8), hm.index);
+        if (/\b(?:href|id|for)\s*=$/i.test(prefix.trim())) continue;
+        const norm = normalizeHexColor(rawHex);
+        if (norm && !opts.designPaletteHexes.has(norm)) {
+          issues.push({
+            rule: 'design-token-drift',
+            severity: 'MEDIUM',
+            file: filePath,
+            line: lineNum,
+            message: `Hardcoded color \`${rawHex}\` (${norm}) is not declared in DESIGN.md \`colors:\` tokens.`,
+            snippet: trimmed.slice(0, 120),
+            suggestion: 'Use a declared DESIGN.md color token or update DESIGN.md if this color is intentional.',
+          });
+        }
+      }
+    }
   }
 
   return issues;
@@ -213,18 +256,50 @@ function collectUiFiles(targetPath: string, root: string): string[] {
   return out;
 }
 
-export function lintUiPaths(targets: string[], cwd = process.cwd()): UiLintReport {
+export function lintUiPaths(
+  targets: string[],
+  cwd = process.cwd(),
+  opts: { designMdPath?: string } = {},
+): UiLintReport {
   const files: string[] = [];
+  let explicitDesignMd: string | null = opts.designMdPath ? resolve(cwd, opts.designMdPath) : null;
+
   for (const t of targets) {
     const abs = resolve(cwd, t);
+    if (basename(abs).toUpperCase() === 'DESIGN.MD' && existsSync(abs)) {
+      explicitDesignMd = abs;
+      continue;
+    }
     files.push(...collectUiFiles(abs, cwd));
   }
 
+  const autoDesignMd = join(cwd, 'DESIGN.md');
+  const designMdAbs =
+    explicitDesignMd && existsSync(explicitDesignMd)
+      ? explicitDesignMd
+      : existsSync(autoDesignMd)
+        ? autoDesignMd
+        : null;
+
+  let designMdReport: DesignMdValidationReport | undefined;
+  let designPaletteHexes: Set<string> | undefined;
   const issues: LintIssue[] = [];
+
+  if (designMdAbs) {
+    const rawDesign = readFileSync(designMdAbs, 'utf-8');
+    const relDesign = relative(cwd, designMdAbs) || designMdAbs;
+    designMdReport = validateDesignMd(relDesign, rawDesign);
+    const parsed = parseDesignMd(rawDesign);
+    if (parsed.paletteHexes.size > 0) {
+      designPaletteHexes = parsed.paletteHexes;
+    }
+    issues.push(...designMdReport.issues);
+  }
+
   for (const absFile of files) {
     const rel = relative(cwd, absFile) || absFile;
     const content = readFileSync(absFile, 'utf-8');
-    issues.push(...lintUiContent(rel, content));
+    issues.push(...lintUiContent(rel, content, { designPaletteHexes }));
   }
 
   const bySeverity: Record<string, number> = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 };
@@ -234,9 +309,10 @@ export function lintUiPaths(targets: string[], cwd = process.cwd()): UiLintRepor
 
   return {
     ok: (bySeverity.CRITICAL ?? 0) === 0 && (bySeverity.HIGH ?? 0) === 0,
-    filesScanned: files.length,
+    filesScanned: files.length + (designMdAbs ? 1 : 0),
     issueCount: issues.length,
     bySeverity,
     issues,
+    ...(designMdReport ? { designMd: designMdReport } : {}),
   };
 }
