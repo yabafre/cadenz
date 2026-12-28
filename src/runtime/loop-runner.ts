@@ -5,10 +5,13 @@
 // appends conflict-free JSONL events via state.ts.
 
 import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { z } from 'zod';
-import { appendRunMetric, appendStoryEvent } from './state.js';
+import { appendRunMetric, appendStoryEvent, readHarnessIssues } from './state.js';
+import { computeJudgeConvergence, readJudgeHistory } from './judge.js';
+import { validateFeatureListJson } from './spec-lint.js';
 
 export const LoopRunnerOptionsSchema = z.object({
   story: z.string().min(1),
@@ -43,7 +46,102 @@ export interface LoopRunnerResult {
   status: 'complete' | 'blocked' | 'dry-run';
   reason: string;
   iterations: IterationOutcome[];
+  snapshotPaths: string[];
   commandPreview: { bin: string; args: string[] };
+}
+
+export interface BuildSnapshotInput {
+  cwd: string;
+  outputDir: string;
+  story: string;
+  runner: 'claude' | 'codex';
+  iteration: number;
+  maxIterations: number;
+  outcome: IterationOutcome;
+  durationMs: number;
+  circuitBreakerTripped?: boolean;
+}
+
+export function writeBuildSnapshot(input: BuildSnapshotInput): { path: string; markdown: string } {
+  const snapshotsDir = join(input.cwd, input.outputDir, 'snapshots');
+  mkdirSync(snapshotsDir, { recursive: true });
+  const eventsDir = join(input.cwd, input.outputDir, 'events');
+
+  // Optional feature_list.json progress
+  let featureSummary = 'n/a (no feature_list.json)';
+  const candidateFeaturePaths = [
+    join(input.cwd, input.outputDir, 'feature_list.json'),
+    join(input.cwd, 'feature_list.json'),
+  ];
+  for (const fp of candidateFeaturePaths) {
+    if (!existsSync(fp)) continue;
+    const report = validateFeatureListJson(readFileSync(fp, 'utf-8'));
+    featureSummary = report.ok
+      ? `${report.passing}/${report.total} passing (${report.failing} remaining)`
+      : `invalid schema (${report.errors[0] ?? 'check feature_list.json'})`;
+    break;
+  }
+
+  // Optional Judge convergence telemetry
+  const judgeHistory = readJudgeHistory(eventsDir, input.story);
+  const convergence = computeJudgeConvergence(eventsDir, input.story);
+  const latestJudge = judgeHistory.length > 0 ? judgeHistory[judgeHistory.length - 1]! : null;
+  const judgeLine = latestJudge
+    ? `${latestJudge.verdict} (Build #${latestJudge.build}: P0=${latestJudge.counts.P0}, P1=${latestJudge.counts.P1}, P2=${latestJudge.counts.P2}, Nit=${latestJudge.counts.Nit}${convergence.deltaOpenCritical !== null ? `, deltaP0+P1=${convergence.deltaOpenCritical >= 0 ? '+' : ''}${convergence.deltaOpenCritical}` : ''})`
+    : 'not run yet';
+
+  // Open harness issues recorded for this story
+  const storyIssues = readHarnessIssues(eventsDir).filter(
+    (iss) => !iss.story || iss.story === input.story,
+  );
+
+  const nextAction = input.outcome.passed
+    ? 'Ready for final verification / PR merge.'
+    : input.circuitBreakerTripped
+      ? 'Circuit breaker tripped — escalate to `cadenz-debug` before resuming.'
+      : input.iteration >= input.maxIterations
+        ? 'Max iterations reached — inspect failure signature and steer manually.'
+        : 'Continue to next fresh-context iteration.';
+
+  const lines: string[] = [
+    `# Build Snapshot — Build ${input.iteration} (${input.story})`,
+    '',
+    `- **Generated:** ${new Date().toISOString()}`,
+    `- **Story:** \`${input.story}\``,
+    `- **Runner:** \`${input.runner}\` (iteration ${input.iteration}/${input.maxIterations})`,
+    `- **Outcome:** ${input.outcome.passed ? 'PASS' : 'FAIL'} (runner exit=${input.outcome.runnerExitCode}, verify exit=${input.outcome.verifyExitCode ?? 'n/a'})`,
+    `- **Elapsed:** ${input.durationMs} ms`,
+    ...(input.outcome.failureSignature
+      ? [`- **Failure Signature:** \`${input.outcome.failureSignature}\``]
+      : []),
+    `- **Feature Contract:** ${featureSummary}`,
+    `- **Judge Status:** ${judgeLine}`,
+    `- **Harness Issues:** ${storyIssues.length}`,
+    `- **Next Action:** ${nextAction}`,
+    '',
+    '## Iteration Summary',
+    '',
+    input.outcome.summary || '(no output)',
+  ];
+
+  if (latestJudge && latestJudge.findings.length > 0) {
+    lines.push('', '## Judge Top-N Findings (Worst-First)', '');
+    for (const f of latestJudge.findings.slice(0, 10)) {
+      lines.push(`- **[${f.severity}]** \`${f.id}\` (${f.area}) — ${f.title} _(${f.status})_`);
+    }
+  }
+
+  if (storyIssues.length > 0) {
+    lines.push('', '## Recent Harness Issues', '');
+    for (const iss of storyIssues.slice(-5)) {
+      lines.push(`- \`[${iss.kind}]\` ${iss.summary}`);
+    }
+  }
+
+  const markdown = lines.join('\n') + '\n';
+  const outPath = join(snapshotsDir, `build-${input.iteration}.md`);
+  writeFileSync(outPath, markdown, 'utf-8');
+  return { path: outPath, markdown };
 }
 
 export type CommandExecutor = (
@@ -128,6 +226,7 @@ export function runFreshContextLoop(
       status: 'dry-run',
       reason: `Dry run: would execute up to ${opts.maxIterations} fresh-context iteration(s) via ${opts.runner}.`,
       iterations: [],
+      snapshotPaths: [],
       commandPreview: preview,
     };
   }
@@ -135,6 +234,7 @@ export function runFreshContextLoop(
   const startedMs = Date.now();
   const eventsDir = join(opts.cwd, opts.outputDir, 'events');
   const iterations: IterationOutcome[] = [];
+  const snapshotPaths: string[] = [];
   let consecutiveSameFailure = 0;
   let lastSig: string | null = null;
   let lastFailureText = '';
@@ -160,14 +260,26 @@ export function runFreshContextLoop(
 
     const passed = runRes.exitCode === 0 && (verifyExitCode === null || verifyExitCode === 0);
     if (passed) {
-      iterations.push({
+      const passOutcome: IterationOutcome = {
         iteration: i,
         runnerExitCode: runRes.exitCode,
         verifyExitCode,
         passed: true,
         failureSignature: null,
         summary: 'Iteration passed verification.',
+      };
+      iterations.push(passOutcome);
+      const snap = writeBuildSnapshot({
+        cwd: opts.cwd,
+        outputDir: opts.outputDir,
+        story: opts.story,
+        runner: opts.runner,
+        iteration: i,
+        maxIterations: opts.maxIterations,
+        outcome: passOutcome,
+        durationMs: Date.now() - startedMs,
       });
+      snapshotPaths.push(snap.path);
       appendStoryEvent(eventsDir, {
         story: opts.story,
         kind: 'done',
@@ -190,6 +302,7 @@ export function runFreshContextLoop(
         status: 'complete',
         reason: `Story ${opts.story} passed on iteration ${i}/${opts.maxIterations}.`,
         iterations,
+        snapshotPaths,
         commandPreview: preview,
       };
     }
@@ -207,16 +320,31 @@ export function runFreshContextLoop(
     }
     lastFailureText = rawErr;
 
-    iterations.push({
+    const failOutcome: IterationOutcome = {
       iteration: i,
       runnerExitCode: runRes.exitCode,
       verifyExitCode,
       passed: false,
       failureSignature: sig,
       summary: rawErr.slice(0, 200),
-    });
+    };
+    iterations.push(failOutcome);
 
-    if (consecutiveSameFailure >= opts.circuitBreakerLimit) {
+    const tripped = consecutiveSameFailure >= opts.circuitBreakerLimit;
+    const snap = writeBuildSnapshot({
+      cwd: opts.cwd,
+      outputDir: opts.outputDir,
+      story: opts.story,
+      runner: opts.runner,
+      iteration: i,
+      maxIterations: opts.maxIterations,
+      outcome: failOutcome,
+      durationMs: Date.now() - startedMs,
+      circuitBreakerTripped: tripped,
+    });
+    snapshotPaths.push(snap.path);
+
+    if (tripped) {
       const reason = `Circuit breaker tripped after ${consecutiveSameFailure} identical failures (sig=${sig}). Escalate to cadenz-debug.`;
       appendStoryEvent(eventsDir, {
         story: opts.story,
@@ -240,6 +368,7 @@ export function runFreshContextLoop(
         status: 'blocked',
         reason,
         iterations,
+        snapshotPaths,
         commandPreview: preview,
       };
     }
@@ -268,6 +397,7 @@ export function runFreshContextLoop(
     status: 'blocked',
     reason,
     iterations,
+    snapshotPaths,
     commandPreview: preview,
   };
 }

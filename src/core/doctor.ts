@@ -127,9 +127,10 @@ export function inspectInstallation(
     jq: 'Install jq to unlock the optional Cadenz integrations that use it (sync-log JSON manipulation, doctor smoke-tests).',
     gh: 'Install gh to enable Cadenz ↔ GitHub integration (PR creation, label management, ticket workflows).',
     workmux: 'Install workmux to unlock parallel-sprint dispatch via tmux windows (https://github.com/raine/workmux).',
+    portless: 'Install portless (`npm i -g portless`, https://github.com/vercel-labs/portless) for zero-queue named worktree URLs (`https://<branch>.<app>.localhost`); Cadenz falls back automatically to deterministic ports via `cadenz-rt worktree-port`.',
     yq: 'Optional legacy tool only: v7.4+ JSONL state (`cadenz state --migrate`, `cadenz-rt state`) requires zero yq. Install yq (`brew install yq`) only if you still run legacy v4-v6 bash scripts (`migrate-state.sh`, `sync-state.sh`).',
   };
-  for (const binary of ['jq', 'gh', 'workmux', 'yq']) {
+  for (const binary of ['jq', 'gh', 'workmux', 'portless', 'yq']) {
     const exists = commandExists(binary);
     checks.push({
       id: `bin-${binary}`,

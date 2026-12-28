@@ -44,6 +44,8 @@ import {
 
 const RESERVED_EVENT_FILES = new Set([
   '_pipeline.jsonl',
+  '_tickets.jsonl',
+  '_judge.jsonl',
   'harness-issues.jsonl',
   'metrics.jsonl',
 ]);
@@ -192,7 +194,7 @@ export function readRunMetrics(eventsDir: string): RunMetric[] {
 export function readStoryEvents(eventsDir: string): StoryEvent[] {
   if (!existsSync(eventsDir)) return [];
   const files = readdirSync(eventsDir)
-    .filter((f) => f.endsWith('.jsonl') && !RESERVED_EVENT_FILES.has(f))
+    .filter((f) => f.endsWith('.jsonl') && !f.startsWith('_') && !RESERVED_EVENT_FILES.has(f))
     .sort();
   const events: StoryEvent[] = [];
   for (const f of files) {

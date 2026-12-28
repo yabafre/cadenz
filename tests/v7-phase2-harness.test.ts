@@ -21,9 +21,9 @@ describe('Cadenz v7 Phase 2 — Native agents, path-scoped rules, lifecycle hook
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('scaffolds 7 native .claude/agents with tiered models (haiku locator, sonnet evaluators/simplifier/verifier-voter)', () => {
+  it('scaffolds 8 native .claude/agents with tiered models (haiku locator, sonnet evaluators/simplifier/verifier-voter/judge)', () => {
     const emitted = agents({ cadenzDir: '.cadenz', outputDir: 'docs/cadenz' });
-    expect(emitted.length).toBe(7);
+    expect(emitted.length).toBe(8);
 
     const names = emitted.map((t) => t.path);
     expect(names).toContain('.claude/agents/cadenz-locator.md');
@@ -33,6 +33,7 @@ describe('Cadenz v7 Phase 2 — Native agents, path-scoped rules, lifecycle hook
     expect(names).toContain('.claude/agents/cadenz-edge-case-hunter.md');
     expect(names).toContain('.claude/agents/cadenz-ui-auditor.md');
     expect(names).toContain('.claude/agents/cadenz-verifier-voter.md');
+    expect(names).toContain('.claude/agents/cadenz-judge.md');
 
     const locator = emitted.find((t) => t.path.endsWith('cadenz-locator.md'))!;
     expect(locator.content).toContain('model: haiku');

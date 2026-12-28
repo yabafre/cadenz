@@ -247,6 +247,21 @@ export async function runSubcommand(command: string, args: ParsedArgs): Promise<
     return;
   }
 
+  if (command === 'judge') {
+    const idx = process.argv.indexOf('judge');
+    const forwardArgs = idx !== -1 ? process.argv.slice(idx + 1) : ['status'];
+    const localScript = join(process.cwd(), config.cadenzDir, 'scripts', 'cadenz-rt.mjs');
+    const bundledScript = resolveBundledRtScript();
+    const scriptPath = existsSync(localScript) ? localScript : bundledScript;
+    const r = spawnSync(
+      process.execPath,
+      [scriptPath, 'judge', ...forwardArgs, '--root', process.cwd(), '--output-dir', config.outputDir],
+      { stdio: 'inherit' },
+    );
+    if (r.status !== 0) process.exitCode = r.status ?? 1;
+    return;
+  }
+
   if (command === 'eval') {
     const idx = process.argv.indexOf('eval');
     const forwardArgs = idx !== -1 ? process.argv.slice(idx + 1) : [];

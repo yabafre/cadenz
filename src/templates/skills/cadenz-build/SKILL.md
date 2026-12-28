@@ -34,9 +34,10 @@ Implements a bounded story, feature, or bug fix end to end: clarify → plan con
 4. Choose route:
    - **`oneshot`**: estimated <= 100 LOC and <= 5 files, zero schema/API breaks → implement inline with TDD `Confirmed RED:`, run `cadenz-code-simplifier`, run quick review. Escalate to `full` immediately if an unseen gap appears.
    - **`full`**: write a **900–1600 token Plan Contract** containing:
-     - `<frozen-after-approval>`: verbatim intent, `REQ`/`AC` traces, Always/Never boundaries, I/O & edge-case matrix (immutable once approved).
+     - `<frozen-after-approval>`: verbatim intent, `[LOCKED]` `REQ`/`AC` traces, Always/Never boundaries, I/O & edge-case matrix (immutable once approved — verified by `cadenz-rt.mjs verify-diff`).
      - `## Code Map`: exact `file:line (symbol)` table from `cadenz-locator`.
      - `## Plan Change Log`: append-only amendments with explicit `KEEP` preservation notes.
+     - Optional Default-FAIL Sprint Contract (`{{OUTPUT_DIR}}/feature_list.json`, all items initialized `"passes": false`): only `"passes": false` → `"passes": true` transitions are permitted; deleting or rewriting criteria fails the `verify-diff` feature ratchet.
    - ⏸ **GATE**: pause for human approval on `<frozen-after-approval>` before implementing.
 
 ## Step 2 — Context-Free Implementation + Simplifier
@@ -60,4 +61,7 @@ Implements a bounded story, feature, or bug fix end to end: clarify → plan con
    - `bad_plan`: extract `KEEP` instructions, revert, amend non-frozen plan sections, log in `## Plan Change Log`, re-implement.
    - `patch`: apply surgical fix in the same implementation context, re-run verification.
    - `defer`: record `Pre-existing` or deferred items in `{{OUTPUT_DIR}}/deferred-work.md` (or plan frontmatter inside a worktree).
-5. Preview PR risk tier via `node {{CADENZ_DIR}}/scripts/cadenz-rt.mjs approvals`, record story completion event via `node {{CADENZ_DIR}}/scripts/cadenz-rt.mjs state append --story <key> --kind done --status done`, present summary, and stop.
+5. **Opt-in Black-Box Judge (`cadenz-judge`)**:
+   - For standard deterministic coding changes, run a single final black-box pass right before shipping when live runtime/UI verification adds signal (avoid multi-pass judge loops on routine changes).
+   - For autonomous or subjective UI/product builds, run `cadenz-judge` (preferring `playwright-cli` for live browser checks) and record findings via `node {{CADENZ_DIR}}/scripts/cadenz-rt.mjs judge record` (capped at Top-10 Worst-First; anti-polish gate blocks `Nit` tweaks while any `P0`/`P1` remains open).
+6. Preview PR risk tier via `node {{CADENZ_DIR}}/scripts/cadenz-rt.mjs approvals`, record story completion event via `node {{CADENZ_DIR}}/scripts/cadenz-rt.mjs state append --story <key> --kind done --status done`, present summary, and stop.
