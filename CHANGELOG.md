@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.6.5] - 2026-12-31
+
+### Fixed
+
+- **Strict `story → build → review → done` lifecycle & story-artifact guards (Fixes #102).**
+  - **`cadenz-build` interactive handoff**: added protected-branch gate and story-file guarantee (`{{OUTPUT_DIR}}/stories/<story-key>.md` created/verified + `in-progress` event emitted before coding), persists `## Dev Agent Record` into the story file, and transitions stories to `status: review` (never directly to `done`) so `cadenz-review` runs in a fresh session.
+  - **`cadenz-build-auto` & `loop-runner.ts`**: only headless `cadenz-build-auto` can mark a story `done` directly — and only when `stories/<story-key>.md` exists and contains both `## Dev Agent Record` and a completed `## Review Record`. `runFreshContextLoop` now transitions to `review` when `## Review Record` is absent and marks `blocked` when `stories/` exists without the story file.
+  - **Hard state transition guards in `cadenz-rt state append`, `sync-state.sh`, and `validate-state.sh`**: refuse `review`/`done` when `stories/<key>.md` is missing (citing the exact missing path), refuse direct `pending → done` jumps, and refuse `done` without a completed `## Review Record` (with explicit `--force` override). `validate-state.sh` now cross-checks `review`/`review-done`/`done` stories against `stories/<key>.md` (exit `5`).
+  - **Deterministic recovery (`cadenz-rt story-backfill` / `cadenz-story --backfill <story-key>`)**: reconstructs a missing `stories/<key>.md` from `epics.md`, `epic-{N}-context.md`, and git history (`backfilled: true`, `status: review`, pending `## Review Record`) so already-implemented stories can be reviewed cleanly.
+  - **`cadenz-dev` step-01 & `cadenz-review` step-01**: moved disk check for `stories/{story-key}.md` into `cadenz-dev` step-01; relaxed `cadenz-review` branch matching beyond literal `feature/{ticket}-{slug}` to accept `feat/...` and project conventions; added `story-backfill` recovery prompt; updated `cadenz-orchestrate` to verify `stories/<key>.md` + `## Review Record` before merge.
+
 ## [7.6.4] - 2026-12-28
 
 ### Added

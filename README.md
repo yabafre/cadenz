@@ -125,7 +125,7 @@ npx cadenz --update --prune-retired     # migrate custom overrides & switch to 2
 ├── retired.toml                # 20 canonical / 25 compat skill lifecycle manifest
 ├── custom/                     # Your 5-layer overrides (rules.toml, <skill>.toml, *.user.toml)
 ├── hooks/                      # Guardrail + opt-in verification/security hooks
-├── scripts/cadenz-rt.mjs       # Self-contained zero-dependency TypeScript/Zod runtime (24 commands)
+├── scripts/cadenz-rt.mjs       # Self-contained zero-dependency TypeScript/Zod runtime (25 commands)
 └── cadenz-*/SKILL.md           # Skill directories (symlinked into .claude/skills & .agents/skills)
 
 .claude/

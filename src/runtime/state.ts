@@ -101,6 +101,86 @@ export function appendStoryEvent(
   return event;
 }
 
+export interface StoryTransitionValidationResult {
+  ok: boolean;
+  storyFilePath: string;
+  currentStatus: StoryStatus | null;
+  errors: string[];
+}
+
+export function hasSubstantiveReviewRecord(storyMarkdown: string): boolean {
+  const normalized = storyMarkdown.replace(/\r\n/g, '\n');
+  const headingMatch = /^##\s+Review\s+Record\b[^\n]*$/im.exec(normalized);
+  if (!headingMatch) return false;
+  const afterHeading = normalized.slice(headingMatch.index + headingMatch[0].length);
+  const nextH2 = afterHeading.search(/\n##\s/);
+  const sectionBody = nextH2 === -1 ? afterHeading : afterHeading.slice(0, nextH2);
+  const body = sectionBody
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .trim();
+  return body.length > 0;
+}
+
+export function validateStoryTransition(opts: {
+  projectRoot: string;
+  outputDir: string;
+  eventsDir: string;
+  story: string;
+  kind: StoryEvent['kind'];
+  status?: StoryStatus;
+  force?: boolean;
+}): StoryTransitionValidationResult {
+  const storyFilePath = join(opts.projectRoot, opts.outputDir, 'stories', `${opts.story}.md`);
+  const existingState = computeState(opts.eventsDir).stories[opts.story];
+  const currentStatus: StoryStatus | null = existingState?.status ?? null;
+
+  if (opts.force === true) {
+    return { ok: true, storyFilePath, currentStatus, errors: [] };
+  }
+
+  const effectiveStatus: StoryStatus | undefined =
+    opts.status ?? (opts.kind === 'done' ? 'done' : undefined);
+  const errors: string[] = [];
+
+  if (
+    effectiveStatus === 'review' ||
+    effectiveStatus === 'review-done' ||
+    effectiveStatus === 'done'
+  ) {
+    if (!existsSync(storyFilePath)) {
+      errors.push(
+        `Missing story file "${storyFilePath}" required before transitioning "${opts.story}" to "${effectiveStatus}". ` +
+          `Create it with cadenz-story or reconstruct it via \`cadenz-rt story-backfill --story ${opts.story} --write\` (or pass --force to override).`,
+      );
+    }
+  }
+
+  if (effectiveStatus === 'done') {
+    if (currentStatus === 'pending' || currentStatus === 'ready-for-dev') {
+      errors.push(
+        `Refused direct transition "${currentStatus}" -> "done" for story "${opts.story}". ` +
+          `Stories must progress through in-progress/review before done (or pass --force to override).`,
+      );
+    }
+    if (existsSync(storyFilePath)) {
+      const content = readFileSync(storyFilePath, 'utf-8');
+      if (!hasSubstantiveReviewRecord(content)) {
+        errors.push(
+          `Story file "${storyFilePath}" is missing a completed "## Review Record" section required before marking "${opts.story}" done. ` +
+            `Run cadenz-review (or cadenz-build-auto review pass) first, or pass --force to override.`,
+        );
+      }
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    storyFilePath,
+    currentStatus,
+    errors,
+  };
+}
+
 export function appendPipelineEvent(
   eventsDir: string,
   partial: Omit<PipelineEvent, 'id' | 'ts'> & { id?: string; ts?: string },

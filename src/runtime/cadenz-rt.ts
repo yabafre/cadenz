@@ -26,8 +26,10 @@ import {
   migrateYamlToJsonl,
   nextReadyStories,
   renderStateMarkdown,
+  validateStoryTransition,
   withStateLock,
 } from './state.js';
+import { buildBackfilledStory } from './story-backfill.js';
 import { migrateApedProject } from './migrate-aped.js';
 import { shardMarkdownLossless, verifyShardsAgainstSource, writeShardedDocument } from './shard-pro.js';
 import { renderSkill } from './render-skill.js';
@@ -94,6 +96,7 @@ export const RUNTIME_COMMANDS = [
   'shard-pro',
   'judge',
   'worktree-port',
+  'story-backfill',
 ] as const;
 
 export function runRuntimeCli(argv: string[]): number {
@@ -121,6 +124,7 @@ export function runRuntimeCli(argv: string[]): number {
         let dependsOn: string[] | undefined;
         let phase: PhaseName | undefined;
         let writeFile = false;
+        let force = false;
 
         for (let i = 1; i < args.length; i++) {
           const a = args[i]!;
@@ -135,6 +139,7 @@ export function runRuntimeCli(argv: string[]): number {
           else if (a === '--branch' && args[i + 1]) branch = args[++i]!;
           else if (a === '--worktree' && args[i + 1]) worktree = args[++i]!;
           else if (a === '--write') writeFile = true;
+          else if (a === '--force') force = true;
           else if (a === '--depends-on' && args[i + 1]) {
             dependsOn = args[++i]!.split(',').map((s) => s.trim()).filter(Boolean);
           }
@@ -142,6 +147,18 @@ export function runRuntimeCli(argv: string[]): number {
         const eventsDir = join(projectRoot, outputDir, 'events');
         if (action === 'append') {
           if (!story) throw new Error('--story is required for state append');
+          const guard = validateStoryTransition({
+            projectRoot,
+            outputDir,
+            eventsDir,
+            story,
+            kind,
+            status,
+            force,
+          });
+          if (!guard.ok) {
+            throw new Error(guard.errors.join(' '));
+          }
           const event = withStateLock(projectRoot, cadenzDir, () =>
             appendStoryEvent(eventsDir, { story, kind, status, note, branch, worktree, depends_on: dependsOn }),
           );
@@ -809,6 +826,29 @@ export function runRuntimeCli(argv: string[]): number {
         }
         const resolved = resolveWorktreeEnv({ name, app, basePort, range });
         process.stdout.write(JSON.stringify({ ok: true, ...resolved }, null, 2) + '\n');
+        return 0;
+      }
+
+      case 'story-backfill': {
+        let projectRoot = process.cwd();
+        let outputDir = 'docs/cadenz';
+        let story = '';
+        let commit: string | undefined;
+        let write = false;
+        let force = false;
+        for (let i = 0; i < args.length; i++) {
+          const a = args[i]!;
+          if (a === '--root' && args[i + 1]) projectRoot = args[++i]!;
+          else if (a === '--output-dir' && args[i + 1]) outputDir = args[++i]!;
+          else if (a === '--story' && args[i + 1]) story = args[++i]!;
+          else if (a === '--commit' && args[i + 1]) commit = args[++i]!;
+          else if (a === '--write') write = true;
+          else if (a === '--force') force = true;
+          else if (!a.startsWith('-') && !story) story = a;
+        }
+        if (!story) throw new Error('story-backfill requires --story <story-key>');
+        const result = buildBackfilledStory({ projectRoot, outputDir, story, commit, write, force });
+        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
         return 0;
       }
 
