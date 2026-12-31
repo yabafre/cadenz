@@ -9,7 +9,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { z } from 'zod';
-import { appendRunMetric, appendStoryEvent, readHarnessIssues } from './state.js';
+import {
+  appendRunMetric,
+  appendStoryEvent,
+  hasSubstantiveReviewRecord,
+  readHarnessIssues,
+} from './state.js';
 import { computeJudgeConvergence, readJudgeHistory } from './judge.js';
 import { validateFeatureListJson } from './spec-lint.js';
 
@@ -280,12 +285,59 @@ export function runFreshContextLoop(
         durationMs: Date.now() - startedMs,
       });
       snapshotPaths.push(snap.path);
-      appendStoryEvent(eventsDir, {
-        story: opts.story,
-        kind: 'done',
-        status: 'done',
-        note: `Completed in ${i}/${opts.maxIterations} iteration(s) via ${opts.runner}`,
-      });
+      const storiesDir = join(opts.cwd, opts.outputDir, 'stories');
+      const storyFilePath = join(storiesDir, `${opts.story}.md`);
+      const storiesDirExists = existsSync(storiesDir);
+      const storyFileExists = existsSync(storyFilePath);
+
+      if (storiesDirExists && !storyFileExists) {
+        const missingReason = `Story file "${storyFilePath}" is missing after passing iteration ${i}/${opts.maxIterations}. Reconstruct via \`cadenz-rt story-backfill --story ${opts.story} --write\`.`;
+        appendStoryEvent(eventsDir, {
+          story: opts.story,
+          kind: 'blocked',
+          status: 'blocked',
+          note: missingReason,
+        });
+        appendRunMetric(eventsDir, {
+          story: opts.story,
+          runner: opts.runner,
+          status: 'blocked',
+          iterations: i,
+          duration_ms: Date.now() - startedMs,
+          failure_signature: 'missing-story-file',
+          ...(opts.effort ? { effort: opts.effort } : {}),
+          ...(opts.model ? { model: opts.model } : {}),
+        });
+        return {
+          story: opts.story,
+          runner: opts.runner,
+          status: 'blocked',
+          reason: missingReason,
+          iterations,
+          snapshotPaths,
+          commandPreview: preview,
+        };
+      }
+
+      const hasReviewRecord = storyFileExists
+        ? hasSubstantiveReviewRecord(readFileSync(storyFilePath, 'utf-8'))
+        : !storiesDirExists;
+
+      if (hasReviewRecord) {
+        appendStoryEvent(eventsDir, {
+          story: opts.story,
+          kind: 'done',
+          status: 'done',
+          note: `Completed in ${i}/${opts.maxIterations} iteration(s) via ${opts.runner}`,
+        });
+      } else {
+        appendStoryEvent(eventsDir, {
+          story: opts.story,
+          kind: 'status',
+          status: 'review',
+          note: `Passed verification in ${i}/${opts.maxIterations} iteration(s) via ${opts.runner} — awaiting ## Review Record via cadenz-review before done`,
+        });
+      }
       appendRunMetric(eventsDir, {
         story: opts.story,
         runner: opts.runner,
@@ -300,7 +352,9 @@ export function runFreshContextLoop(
         story: opts.story,
         runner: opts.runner,
         status: 'complete',
-        reason: `Story ${opts.story} passed on iteration ${i}/${opts.maxIterations}.`,
+        reason: hasReviewRecord
+          ? `Story ${opts.story} passed on iteration ${i}/${opts.maxIterations}.`
+          : `Story ${opts.story} passed on iteration ${i}/${opts.maxIterations} and transitioned to review (awaiting ## Review Record).`,
         iterations,
         snapshotPaths,
         commandPreview: preview,

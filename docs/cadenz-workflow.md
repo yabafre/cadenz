@@ -6,8 +6,22 @@ tags: [cadenz, workflow, process]
 # cadenz (Cadenz) — Workflow
 **`cadenz`** is a harness-first, AI-native SDLC pipeline for [Claude Code](https://claude.ai/download) & Codex. Every phase produces a verified **artifact**, requires **explicit user validation**, and enforces invariants through **core hooks** and the bundled TypeScript/Zod runtime (**`cadenz-rt.mjs`**).
 
-> 📦 Product: `npx cadenz` — scaffolds **45 skills** (**20 canonical** + **25 non-auto-routed compat aliases** in `retired.toml`), a **100% strict TypeScript/Zod runtime (`cadenz-rt.mjs`, 22 commands)**, conflict-free JSONL event state (`events/*.jsonl`), 7 native `.claude/agents/`, path-scoped `.claude/rules/`, `.claude/approvals.yml`, `REVIEW.md`, and security/verification hooks. Latest stable: **v7.6.2** — adds composable 2-wave review lens DAG (`lens-plan`, `review-rules`), fractal JSONL `ticket-tree` + upstream continuity, native `type: "prompt"` / `type: "agent"` hooks (`semantic-review-hook`), OS Sandbox + hard deny rules (`sandbox-setup`), `audit-harness --unhobble --ledger`, `cadenz dream`, `cadenz verify-diff`, `cadenz eval --triggers / --ab`, deterministic `cadenz migrate`, and lossless `cadenz shard`.
+> 📦 Product: `npx cadenz` — scaffolds **45 skills** (**20 canonical** + **25 non-auto-routed compat aliases** in `retired.toml`), a **100% strict TypeScript/Zod runtime (`cadenz-rt.mjs`, 25 commands)**, conflict-free JSONL event state (`events/*.jsonl`), **8 native `.claude/agents/`** (including `cadenz-judge`), path-scoped `.claude/rules/`, `.worktreeinclude` + `portless` parallel worktrees, `.claude/approvals.yml`, `REVIEW.md`, and security/verification hooks. Latest stable: **v7.6.5** — enforces strict `story → build → review → done` lifecycle with story-artifact guards (`cadenz-rt story-backfill`), Codex `agents/openai.yaml` parity, official `DESIGN.md` contract linting in `ui-lint`, Black-Box Judge (`cadenz judge`), Bounded Specs `[LOCKED]`/`[OPEN]` + Feature Ratchet, async `snapshots/build-N.md`, 2-wave review lens DAG (`lens-plan`, `review-rules`), fractal JSONL `ticket-tree`, `semantic-review-hook`, `sandbox-setup`, `audit-harness --unhobble --ledger`, `cadenz dream`, `cadenz verify-diff`, `cadenz eval --triggers / --ab`, `cadenz migrate`, and `cadenz shard`.
 > 🔗 See also: [Phases](./cadenz-phases.md), [Personas & Native Agents](./cadenz-personas.md), [Team Quickstart](./cadenz-quickstart.md), [MIGRATING.md](../MIGRATING.md)
+
+---
+
+## Choosing your build flow (v7.6.5+)
+
+| Scenario | Flow | Who marks `done`? |
+|---|---|---|
+| **Small ad-hoc fix (≤ 100 LOC, no epic story)** | `cadenz-build` *(inline `oneshot` route)* | N/A (no story state) |
+| **1 epic story (interactive, human-gated)** | `cadenz-story <key>` → `cadenz-build <key>` *(hands off at `status: review`)* → `/clear` → `cadenz-review <key>` | `cadenz-review` (after writing `## Review Record`) |
+| **1 approved story (autonomous / AFK)** | `cadenz-story <key>` → `cadenz-build-auto <key>` or `npx cadenz run <key>` | `cadenz-build-auto` (only after fresh-context reviewers pass and `## Dev Agent Record` + `## Review Record` are written into `stories/<key>.md`) |
+| **Multiple stories / full epic in parallel** | `cadenz-epics` → `cadenz-orchestrate <epic-N>` *(parallel worktrees + `cadenz-build-auto`)* → `cadenz-retro` + `npx cadenz dream` | Each worker's `cadenz-build-auto` (verified by orchestrator before merge) |
+| **Already-coded story missing `stories/<key>.md`** | `npx cadenz rt story-backfill --story <key> --write` → `cadenz-review <key>` | `cadenz-review` |
+
+**Hard transition guards (`cadenz-rt state append`, `sync-state.sh`, `validate-state.sh`):** transitioning to `review` or `done` is rejected if `docs/cadenz/stories/<key>.md` is missing; direct `pending → done` jumps and `done` without a completed `## Review Record` are rejected (override with `--force` only for migrations/emergencies).
 
 > ℹ️ **Slash commands removed in 4.0.0** — the 3.x `/cadenz-X` shells (scaffolded as `.claude/commands/cadenz-*.md`) were retired. Skills are the only invocation surface — use the **Skill tool** directly or rely on **natural-language triggers** that match each skill's `description:` (say *"create the prd"*, *"run an architecture review"*, etc.).
 

@@ -5,7 +5,7 @@ description: 'Use when user says "create story", "prepare next story", "cadenz s
 allowed-paths:
   write: ["{{OUTPUT_DIR}}/**", "{{CADENZ_DIR}}/**"]
   read-only: ["src/**", "tests/**", "package.json"]
-argument-hint: "[story-key]"
+argument-hint: "[story-key] [--backfill]"
 license: MIT
 metadata:
   author: yabafre
