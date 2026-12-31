@@ -49,10 +49,20 @@ flowchart LR
   B --> V["Verify & Learn<br/>review · qa · walkthrough · retro"]
 ```
 
-- **Human-in-the-loop by default**: every planning phase pauses at an explicit approval gate (`<frozen-after-approval>`).
-- **Conflict-free JSONL state**: every story writes append-only events to `docs/cadenz/events/<story>.jsonl` and pipeline state to `events/_pipeline.jsonl` — zero `state.yaml` merge conflicts across parallel worktrees.
+- **Human-in-the-loop by default**: interactive stories follow the strict **`cadenz-story → cadenz-build → /clear → cadenz-review → done`** lifecycle (only headless `cadenz-build-auto` may mark a story `done` directly once `## Dev Agent Record` and `## Review Record` are written into `stories/<key>.md`).
+- **Conflict-free JSONL state**: every story writes append-only events to `docs/cadenz/events/<story>.jsonl` and pipeline state to `events/_pipeline.jsonl` — zero `state.yaml` merge conflicts across parallel worktrees, enforced by story-artifact transition guards (`cadenz-rt state append` / `story-backfill`).
 - **2-wave adversarial review**: parallel isolated hunters (`blind-hunter`, `edge-case-hunter`, `verification-gap`, conditional `ui-auditor`) feed an independent `verifier-voter` (`Important | Nit | Pre-existing`), reading `REVIEW.md` and `.claude/approvals.yml` strictly from the **immutable base branch**.
 - **5-layer customization**: put team and personal overrides in `.cadenz/custom/*.toml` — `npx cadenz --update` never overwrites them.
+
+### Choosing Your Build Flow
+
+| Scenario | Recommended Flow |
+|---|---|
+| **Small ad-hoc fix (≤ 100 LOC)** | `cadenz-build` *(inline `oneshot` route — TDD + simplifier + verify-diff)* |
+| **1 feature / epic story (interactive)** | `cadenz-story <key>` → `cadenz-build <key>` *(stops at `review`)* → `/clear` → `cadenz-review <key>` → `done` |
+| **1 approved story (autonomous / AFK)** | `cadenz-story <key>` → `cadenz-build-auto <key>` or `npx cadenz run <key>` *(writes `## Review Record`, snapshots in `snapshots/build-N.md`)* |
+| **Multiple features / full epic in parallel** | `cadenz-epics` → `cadenz-orchestrate <epic-N>` *(parallel git worktrees + `cadenz-build-auto`)* → `cadenz-retro` + `npx cadenz dream` |
+| **Recover a story coded without `stories/<key>.md`** | `npx cadenz rt story-backfill --story <key> --write` → `cadenz-review <key>` |
 
 ---
 
@@ -98,6 +108,7 @@ npx cadenz --update --prune-retired     # migrate custom overrides & switch to 2
 | `npx cadenz verify-diff` | Anti-gaming git diff audit (skipped tests, sleeps, assertions, `REVIEW.md`, `feature_list.json` & `<frozen-after-approval>` ratchet) |
 | `npx cadenz judge [status \| record \| gate \| convergence \| tooling]` | Independent Black-Box Judge engine (Top-10 Worst-First cap, anti-polish gate, `_judge.jsonl` convergence, `playwright-cli` probe) |
 | `npx cadenz rt ui-lint [paths \| DESIGN.md]` | Anti-slop UI/A11y linter + `DESIGN.md` WCAG contrast, token reference & TSX/CSS hex-drift enforcement |
+| `npx cadenz rt story-backfill --story <key> --write` | Reconstruct missing `stories/<key>.md` from `epics.md` + git history (`backfilled: true`, `status: review`) |
 | `npx cadenz approvals` | Evaluate `.claude/approvals.yml` risk tiers (`0 / 1 / 2` humans, `observe \| enforce`) from base branch |
 | `npx cadenz dream` | 4-tier offline memory consolidation, `>= 2`-story `REVIEW.md` rule candidates & stale-path pruning |
 | `npx cadenz eval [--triggers \| --ab base.json cand.json]` | Deterministic harness evals, canonical trigger precision (≥ 90%) & A/B skill comparison |
